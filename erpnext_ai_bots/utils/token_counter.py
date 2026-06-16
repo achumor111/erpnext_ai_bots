@@ -14,6 +14,69 @@ MODEL_PRICING = {
         "cache_creation_per_mtok": 1.00,
         "cache_read_per_mtok": 0.08,
     },
+    # ── OpenRouter models (prices in USD per million tokens) ──────────
+    # Prices sourced from openrouter.ai/models — update as needed.
+    "anthropic/claude-sonnet-4-5": {
+        "input_per_mtok": 3.00,
+        "output_per_mtok": 15.00,
+        "cache_creation_per_mtok": 3.75,
+        "cache_read_per_mtok": 0.30,
+    },
+    "anthropic/claude-3-5-haiku": {
+        "input_per_mtok": 0.80,
+        "output_per_mtok": 4.00,
+        "cache_creation_per_mtok": 1.00,
+        "cache_read_per_mtok": 0.08,
+    },
+    "openai/gpt-4o": {
+        "input_per_mtok": 2.50,
+        "output_per_mtok": 10.00,
+        "cache_creation_per_mtok": 0.00,
+        "cache_read_per_mtok": 1.25,
+    },
+    "openai/gpt-4o-mini": {
+        "input_per_mtok": 0.15,
+        "output_per_mtok": 0.60,
+        "cache_creation_per_mtok": 0.00,
+        "cache_read_per_mtok": 0.075,
+    },
+    "openai/gpt-4.1": {
+        "input_per_mtok": 2.00,
+        "output_per_mtok": 8.00,
+        "cache_creation_per_mtok": 0.00,
+        "cache_read_per_mtok": 0.50,
+    },
+    "google/gemini-2.5-flash": {
+        "input_per_mtok": 0.15,
+        "output_per_mtok": 0.60,
+        "cache_creation_per_mtok": 0.00,
+        "cache_read_per_mtok": 0.00,
+    },
+    "google/gemini-2.5-pro": {
+        "input_per_mtok": 1.25,
+        "output_per_mtok": 10.00,
+        "cache_creation_per_mtok": 0.00,
+        "cache_read_per_mtok": 0.00,
+    },
+    "meta-llama/llama-3.3-70b-instruct": {
+        "input_per_mtok": 0.59,
+        "output_per_mtok": 0.79,
+        "cache_creation_per_mtok": 0.00,
+        "cache_read_per_mtok": 0.00,
+    },
+    "mistralai/mistral-large": {
+        "input_per_mtok": 2.00,
+        "output_per_mtok": 6.00,
+        "cache_creation_per_mtok": 0.00,
+        "cache_read_per_mtok": 0.00,
+    },
+    # Generic fallback for any other OpenRouter model
+    "openrouter/default": {
+        "input_per_mtok": 3.00,
+        "output_per_mtok": 15.00,
+        "cache_creation_per_mtok": 0.00,
+        "cache_read_per_mtok": 0.00,
+    },
 }
 
 DEFAULT_PRICING = {

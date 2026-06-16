@@ -76,10 +76,18 @@ class Orchestrator:
             "content": msg_content,
             "timestamp": frappe.utils.now_datetime().isoformat(),
         })
-
+        frappe.log_error(
+            title="AI PROVIDER DEBUG",
+            message=f"""
+            Provider: {self.provider}
+            Model: {self.settings.model_name}
+            """
+        )
         # 3. Route to the right provider
         if self.provider == "OpenAI (ChatGPT OAuth)":
             self._openai_loop()
+        elif self.provider == "OpenRouter":
+            self._openrouter_loop()
         else:
             self._anthropic_loop()
 
@@ -113,6 +121,7 @@ class Orchestrator:
             else None
         )
         # model=None lets CodexClient fall back to DEFAULT_CODEX_MODEL.
+        print(json.dumps(tool_schemas[:1], indent=2))
 
         tool_schemas = self.tool_registry.get_openai_schemas()
         max_iterations = self.settings.max_tool_calls_per_turn or 15
@@ -134,7 +143,10 @@ class Orchestrator:
                         {"session_id": self.session_id, "text": delta},
                     ),
                 )
-
+                print("=" * 80)
+                print("OPENROUTER RESULT")
+                print(result)
+                print("=" * 80)
                 # Track token usage for this turn
                 usage = result.get("usage", {})
                 self.token_tracker.record(
@@ -407,6 +419,232 @@ class Orchestrator:
                 })
 
         return result_items
+
+    # ── OpenRouter path ──────────────────────────────────────────────
+
+    def _openrouter_loop(self):
+        """Agent loop using OpenRouter (OpenAI-compatible chat completions).
+
+        Mirrors the OpenAI loop but uses the OpenRouterClient with a BYOK
+        API key instead of an OAuth token. Supports any model available on
+        openrouter.ai (e.g. openai/gpt-4o, google/gemini-pro, meta-llama/…).
+        """
+        from erpnext_ai_bots.licensing.openrouter import OpenRouterClient
+
+        try:
+            client = OpenRouterClient()
+        except Exception as e:
+            self.stream_bridge.send_error(str(e))
+            return
+
+        system_prompt = get_system_prompt(self.user, self.company)
+        model = self._get_openrouter_model()
+        tool_schemas = self.tool_registry.get_openai_schemas()
+        print(json.dumps(tool_schemas[:1], indent=2))
+        max_iterations = self.settings.max_tool_calls_per_turn or 15
+
+        # Build a plain messages list from conversation history.
+        # We use the same helper as the OpenAI path; it strips tool-call turns
+        # which are not needed for OpenRouter's stateless API.
+        api_messages = self._build_openai_messages()
+
+        try:
+            for _ in range(max_iterations):
+                result = client.send_streaming(
+                    messages=api_messages,
+                    model=model,
+                    system=system_prompt,
+                    tools=tool_schemas,
+                    max_tokens=self.settings.max_tokens_per_request or 1024,
+                    on_delta=lambda delta: self.stream_bridge._publish(
+                        "ai_chunk",
+                        {"session_id": self.session_id, "text": delta},
+                    ),
+                )
+                print("=" * 80)
+                print("OPENROUTER RESULT")
+                print(result)
+                print("=" * 80)
+                usage = result.get("usage", {})
+                self.token_tracker.record(
+                    input_tokens=usage.get("input_tokens", 0),
+                    output_tokens=usage.get("output_tokens", 0),
+                    model=model or "openrouter/default",
+                )
+
+                function_calls = result.get("function_calls", [])
+                
+                response_text = result.get("text", "")
+                finish_reason = result.get("finish_reason", "stop")
+                print("FUNCTION CALLS:", function_calls)
+                print("RESPONSE TEXT:", repr(response_text))
+                print("FINISH REASON:", finish_reason)
+
+                # No tool calls — final assistant turn
+                if not function_calls or finish_reason == "stop":
+                    if not response_text.strip():
+                        raise frappe.ValidationError(
+                            "OpenRouter returned an empty response. Try another free model."
+                        )
+                    self.messages.append({
+                        "role": "assistant",
+                        "content": [{"type": "text", "text": response_text}],
+                        "timestamp": frappe.utils.now_datetime().isoformat(),
+                        "usage": usage,
+                    })
+                    self.stream_bridge.send_done()
+                    return
+
+                # There are function calls — record the assistant turn
+                self.messages.append({
+                    "role": "assistant",
+                    "content": [{"type": "text", "text": response_text}] if response_text else [],
+                    "timestamp": frappe.utils.now_datetime().isoformat(),
+                    "usage": usage,
+                })
+
+                # Append the assistant turn (with tool_calls) to api_messages
+                # so the model has the full context on the next iteration.
+                assistant_msg: dict = {"role": "assistant"}
+                if response_text:
+                    assistant_msg["content"] = response_text
+                assistant_msg["tool_calls"] = [
+                    {
+                        "id": fc["call_id"],
+                        "type": "function",
+                        "function": {
+                            "name": fc["name"],
+                            "arguments": fc["arguments"],
+                        },
+                    }
+                    for fc in function_calls
+                ]
+                api_messages.append(assistant_msg)
+
+                # Execute each tool call (re-uses the same OpenAI helper)
+                tool_result_items = self._process_openai_tool_calls(function_calls)
+
+                # Append tool results as individual "tool" role messages
+                # (OpenAI/OpenRouter format)
+                for item in tool_result_items:
+                    api_messages.append({
+                        "role": "tool",
+                        "tool_call_id": item["call_id"],
+                        "content": item["output"],
+                    })
+
+                # Persist tool results in conversation history
+                self.messages.append({
+                    "role": "user",
+                    "content": [
+                        {
+                            "type": "function_call_output",
+                            "call_id": item["call_id"],
+                            "output": item["output"],
+                        }
+                        for item in tool_result_items
+                    ],
+                    "timestamp": frappe.utils.now_datetime().isoformat(),
+                })
+
+            # Exhausted iterations
+            self.stream_bridge.send_error(
+                "Maximum tool call limit reached. Please simplify your request."
+            )
+
+        except Exception as e:
+            raw_error = str(e)
+
+            print("=" * 80)
+            print("OPENROUTER ERROR")
+            print("TYPE:", type(e))
+            print("ERROR:", repr(e))
+            print("TEXT:", raw_error)
+            print("=" * 80)
+
+            frappe.log_error(
+                title="AI OpenRouter Error",
+                message=frappe.get_traceback()
+            )
+
+            friendly_msg = "I ran into an issue processing your request. Please try again."
+
+            if (
+                "401" in raw_error
+                or "api key" in raw_error.lower()
+                or "user not found" in raw_error.lower()
+            ):
+                friendly_msg = (
+                    "OpenRouter API key is invalid or missing. "
+                    "Check AI Bot Settings."
+                )
+
+            elif (
+                "402" in raw_error
+                or "credits" in raw_error.lower()
+                or "can only afford" in raw_error.lower()
+            ):
+                friendly_msg = (
+                    "Your OpenRouter account has insufficient credits. "
+                    "Top up at openrouter.ai/settings/credits, or lower "
+                    "Max Tokens per Request in AI Bot Settings."
+                )
+
+            elif "permission" in raw_error.lower():
+                friendly_msg = (
+                    "You don't have permission for that action. "
+                    "Ask your admin for access."
+                )
+
+            elif "not found" in raw_error.lower():
+                friendly_msg = (
+                    "I couldn't find what you're looking for. "
+                    "Could you double-check the name?"
+                )
+
+            elif "timeout" in raw_error.lower():
+                friendly_msg = (
+                    "OpenRouter took too long to respond. "
+                    "Please retry or switch to another free OpenRouter model."
+                )
+
+            elif "empty response" in raw_error.lower():
+                friendly_msg = (
+                    "OpenRouter returned an empty response. "
+                    "Please switch to another free OpenRouter model."
+                )
+
+            elif (
+                "rate limit" in raw_error.lower()
+                or "429" in raw_error
+            ):
+                friendly_msg = (
+                    "OpenRouter rate limit reached. "
+                    "Please wait a moment and try again."
+                )
+
+            elif (
+                any(code in raw_error for code in ("500", "502", "503", "504"))
+                or "internal server error" in raw_error.lower()
+            ):
+                friendly_msg = (
+                    "OpenRouter is temporarily unavailable. "
+                    "Please retry in a moment or switch to another OpenRouter model."
+                )
+
+            self.stream_bridge.send_error(friendly_msg)
+
+            self.messages.append({
+                "role": "assistant",
+                "content": [{"type": "text", "text": friendly_msg}],
+                "timestamp": frappe.utils.now_datetime().isoformat(),
+            })
+    def _get_openrouter_model(self) -> str | None:
+        configured_model = (self.settings.model_name or "").strip()
+        # Use any configured OpenRouter model slug from settings.
+        # The default fallback is still openrouter/free when no specific
+        # model is provided.
+        return configured_model or None
 
     # ── Anthropic path ───────────────────────────────────────────────
 

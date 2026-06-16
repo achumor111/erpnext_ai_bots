@@ -159,9 +159,11 @@ class ToolRegistry:
             safe_name = anthropic_schema["name"].replace(".", "_")
             openai_schema = {
                 "type": "function",
-                "name": safe_name,
-                "description": anthropic_schema["description"],
-                "parameters": anthropic_schema["input_schema"],
+                "function": {
+                    "name": safe_name,
+                    "description": anthropic_schema["description"],
+                    "parameters": anthropic_schema["input_schema"],
+                },
             }
             schemas.append(openai_schema)
         return schemas

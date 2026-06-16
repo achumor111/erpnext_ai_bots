@@ -1589,15 +1589,7 @@ erpnext_ai_bots.ChatWidget = class ChatWidget {
                 this._load_sessions_list();
             }
 
-            // Safety timeout: 2 min
-            this._stream_timeout = setTimeout(() => {
-                if (this.is_streaming) {
-                    this._finish_streaming();
-                    if (!this.current_message_text) {
-                        this._show_error("No response received — the server may be busy");
-                    }
-                }
-            }, 120000);
+            this._reset_stream_timeout();
         } catch (err) {
             console.error("AI Chat send_message error:", err);
             this._finish_streaming();
@@ -2165,6 +2157,21 @@ erpnext_ai_bots.ChatWidget = class ChatWidget {
             this.stream_handler.destroy();
             this.stream_handler = null;
         }
+    }
+
+    _reset_stream_timeout() {
+        const STREAM_TIMEOUT_MS = 240000;
+        if (this._stream_timeout) {
+            clearTimeout(this._stream_timeout);
+        }
+        this._stream_timeout = setTimeout(() => {
+            if (this.is_streaming) {
+                this._finish_streaming();
+                if (!this.current_message_text) {
+                    this._show_error("No response received — the server may be busy");
+                }
+            }
+        }, STREAM_TIMEOUT_MS);
     }
 
     // ═══════════════════════════════════════════════════════════════════

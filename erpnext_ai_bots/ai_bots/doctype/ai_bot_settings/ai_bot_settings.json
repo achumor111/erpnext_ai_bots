@@ -12,6 +12,7 @@
   "ai_provider_section",
   "provider",
   "api_key",
+  "openrouter_api_key",
   "model_name",
   "elevenlabs_api_key",
   "elevenlabs_voice_id",
@@ -84,13 +85,20 @@
    "fieldtype": "Select",
    "in_list_view": 1,
    "label": "Provider",
-   "options": "Anthropic\nOpenAI\nOpenAI (ChatGPT OAuth)\nCustom"
+   "options": "Anthropic\nOpenAI\nOpenAI (ChatGPT OAuth)\nOpenRouter\nCustom"
   },
   {
    "description": "Your Anthropic/OpenAI API key (BYOK)",
    "fieldname": "api_key",
    "fieldtype": "Password",
    "label": "API Key"
+  },
+  {
+   "description": "Your OpenRouter API key (get one at openrouter.ai/keys). Used only when Provider is set to OpenRouter.",
+   "fieldname": "openrouter_api_key",
+   "fieldtype": "Password",
+   "label": "OpenRouter API Key",
+   "depends_on": "eval:doc.provider == 'OpenRouter'"
   },
   {
    "default": "claude-sonnet-4-20250514",
@@ -281,7 +289,7 @@
  ],
  "issingle": 1,
  "links": [],
- "modified": "2026-03-26 00:00:00.000000",
+ "modified": "2026-06-13 00:00:00.000000",
  "modified_by": "Administrator",
  "module": "AI Bots",
  "name": "AI Bot Settings",

@@ -129,6 +129,7 @@ def send_message(message: str, session_id: str = None, company: str = None, imag
     The response text is NOT returned in this HTTP response.
     It is streamed via Socket.IO events (ai_chunk, ai_done, etc.).
     """
+
     if not message or not message.strip():
         frappe.throw(_("Message cannot be empty"))
 
@@ -148,7 +149,7 @@ def send_message(message: str, session_id: str = None, company: str = None, imag
     # Rate limiting
     limiter = RateLimiter(user)
     limiter.check()
-
+   
     # Get or create session
     if not session_id:
         session = frappe.get_doc({
@@ -161,11 +162,14 @@ def send_message(message: str, session_id: str = None, company: str = None, imag
             "messages_json": "[]",
             "model_used": frappe.get_cached_doc("AI Bot Settings").model_name,
         })
+        print("Creating new session for user:", user)
+        print("Session title:", session)
         session.insert(ignore_permissions=True)
         session_id = session.name
         frappe.db.commit()
     else:
         session_user = frappe.db.get_value("AI Chat Session", session_id, "user")
+        
         if session_user != user:
             frappe.throw(_("You do not own this session"), frappe.PermissionError)
 
@@ -197,7 +201,7 @@ def get_sessions(limit: int = 20, offset: int = 0):
             "name", "title", "status", "category", "message_count",
             "last_message_at", "total_cost_usd", "creation", "pinned",
         ],
-        order_by="COALESCE(last_message_at, creation) desc",
+        order_by="last_message_at desc",
         limit_page_length=min(int(limit), 50),
         limit_start=int(offset),
     )
